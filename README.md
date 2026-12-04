@@ -2,7 +2,7 @@
 
 A file only the Service Identity can read, as the key home's store on Linux
 and every Unix (ADR-0063 clause 4). A technology of
-[xmip-core-secret](https://github.com/IlleNilsson/xmip-core-secret).
+[xmip-core-secret](https://github.com/xmip-io/xmip-core-secret).
 
 A key-encryption key is thirty-two random bytes in `<directory>/<name>.kek`,
 the file `0600` and the directory `0700`, both owned by the effective user
@@ -35,4 +35,4 @@ is `0600` in a `0700` directory; a missing key is refused by name; a key file
 chmodded `0644` is refused as exposed; a directory chmodded `0755` is refused
 for reading and for creating; an existing key is never replaced. The workflow
 is manual-only and calls the versioned shared workflow at
-`IlleNilsson/.github@v1`.
+`xmip-io/.github@v1`.

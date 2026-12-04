@@ -3,7 +3,7 @@ name = "xmip-core-secret-file"
 version.workspace = true
 edition.workspace = true
 license.workspace = true
-repository = "https://github.com/IlleNilsson/xmip-core-secret-file"
+repository = "https://github.com/xmip-io/xmip-core-secret-file"
 description = "A key-encryption key in a file readable by the Service Identity alone: 0600 in a 0700 directory, refused when either is wider. A xmip-core-secret technology."
 publish.workspace = true
 
