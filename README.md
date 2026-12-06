@@ -14,7 +14,7 @@ never changed. A key file is created once and never replaced, a private file
 name and the directory synced after, so a crash leaves no half key.
 
 The bytes are the key as it is; the protection is the operating system's
-ownership and mode, and the disk's encryption where the machine has it. A key
+ownership and mode, and the volume's encryption where the machine has it. A key
 that must never exist as readable bytes belongs in a hardware module (the
 `pkcs11` technology, reserved).
 
@@ -30,7 +30,7 @@ the `KeyStore`. On Windows the crate is empty. The effective user comes from
 
 ## Verification
 
-Tested on the AlmaLinux guest: a key wraps and unwraps through the file, which
+Tested on Linux: a key wraps and unwraps through the file, which
 is `0600` in a `0700` directory; a missing key is refused by name; a key file
 chmodded `0644` is refused as exposed; a directory chmodded `0755` is refused
 for reading and for creating; an existing key is never replaced. The workflow
