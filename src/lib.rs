@@ -43,6 +43,7 @@ const WIDER: u32 = 0o077;
 
 /// Key-encryption keys as private files in one private directory.
 #[cfg(unix)]
+#[derive(Debug)]
 pub struct KeyFile {
     keys: KeyDirectory,
 }
@@ -77,6 +78,14 @@ fn private(path: &Path, metadata: &Metadata) -> Result<(), SecretError> {
     Ok(())
 }
 
+/// Refuses the key directory unless it is private ([`private`]).
+#[cfg(unix)]
+fn private_directory(directory: &Path) -> Result<(), SecretError> {
+    let metadata =
+        fs::metadata(directory).map_err(|error| KeyDirectory::failed(directory, &error))?;
+    private(directory, &metadata)
+}
+
 #[cfg(unix)]
 impl KekHolder for KeyFile {
     fn store(&self) -> Store {
@@ -87,15 +96,13 @@ impl KekHolder for KeyFile {
     }
 
     fn read(&self, name: &KekName) -> Result<Option<Zeroizing<Vec<u8>>>, SecretError> {
-        let directory = self.keys.directory();
         let path = self.keys.path(name);
         let metadata = match fs::metadata(&path) {
             Ok(metadata) => metadata,
             Err(error) if error.kind() == ErrorKind::NotFound => return Ok(None),
             Err(error) => return Err(KeyDirectory::failed(&path, &error)),
         };
-        let parent = fs::metadata(directory).map_err(|e| KeyDirectory::failed(directory, &e))?;
-        private(directory, &parent)?;
+        private_directory(self.keys.directory())?;
         private(&path, &metadata)?;
         fs::read(&path)
             .map(|key| Some(Zeroizing::new(key)))
@@ -103,11 +110,9 @@ impl KekHolder for KeyFile {
     }
 
     fn create(&self, name: &KekName, material: &[u8]) -> Result<(), SecretError> {
-        let directory = self.keys.directory();
         self.keys.create_directory()?;
         // An existing directory keeps its mode: it is checked, not changed.
-        let parent = fs::metadata(directory).map_err(|e| KeyDirectory::failed(directory, &e))?;
-        private(directory, &parent)?;
+        private_directory(self.keys.directory())?;
         self.keys.create(name, material)
     }
 }
@@ -128,11 +133,12 @@ mod tests {
     }
 
     fn name(text: &str) -> KekName {
-        KekName::new(text).expect("name")
+        KekName::new(text).expect("the key's name should be valid")
     }
 
     fn chmod(path: &Path, mode: u32) {
-        fs::set_permissions(path, fs::Permissions::from_mode(mode)).expect("chmod");
+        fs::set_permissions(path, fs::Permissions::from_mode(mode))
+            .expect("the permissions should be set");
     }
 
     #[test]
@@ -140,14 +146,27 @@ mod tests {
         let (_folder, dir) = directory("round");
         let store = Held::new(KeyFile::new(&dir));
         let key = DataKey::generate();
-        let wrapped = store.wrap(&name("runtime"), &key).expect("wrapped");
+        let wrapped = store
+            .wrap(&name("runtime"), &key)
+            .expect("the key should be wrapped");
         let again = Held::new(KeyFile::new(&dir));
-        let back = again.unwrap(&name("runtime"), &wrapped).expect("unwrapped");
-        let sealed = key.seal(b"a", b"payload").expect("sealed");
-        assert_eq!(back.open(b"a", &sealed).expect("opened"), b"payload");
-        let mode = fs::metadata(dir.join("runtime.kek")).expect("file").mode() & 0o777;
-        assert_eq!(mode, 0o600);
-        let mode = fs::metadata(&dir).expect("dir").mode() & 0o777;
+        let back = again
+            .unwrap(&name("runtime"), &wrapped)
+            .expect("the wrapped key should unwrap");
+        let sealed = key
+            .seal(b"a", b"payload")
+            .expect("the text should be sealed");
+        assert_eq!(
+            back.open(b"a", &sealed)
+                .expect("the sealed text should open"),
+            b"payload"
+        );
+        let file = fs::metadata(dir.join("runtime.kek")).expect("the key file should be there");
+        assert_eq!(file.mode() & 0o777, 0o600);
+        let mode = fs::metadata(&dir)
+            .expect("the key directory should be there")
+            .mode()
+            & 0o777;
         assert_eq!(mode, 0o700);
     }
 
@@ -167,7 +186,9 @@ mod tests {
     fn a_key_file_others_can_read_is_refused() {
         let (_folder, dir) = directory("wide-file");
         let holder = KeyFile::new(&dir);
-        holder.create(&name("k"), &[1u8; 32]).expect("created");
+        holder
+            .create(&name("k"), &[1u8; 32])
+            .expect("the key should be created");
         chmod(&dir.join("k.kek"), 0o644);
         let refused = holder.read(&name("k"));
         assert_matches!(refused, Err(SecretError::Exposed { .. }), "{refused:?}");
@@ -177,7 +198,9 @@ mod tests {
     fn a_key_directory_others_can_enter_is_refused() {
         let (_folder, dir) = directory("wide-dir");
         let holder = KeyFile::new(&dir);
-        holder.create(&name("k"), &[1u8; 32]).expect("created");
+        holder
+            .create(&name("k"), &[1u8; 32])
+            .expect("the key should be created");
         chmod(&dir, 0o755);
         assert_matches!(holder.read(&name("k")), Err(SecretError::Exposed { .. }));
         assert_matches!(
@@ -190,9 +213,14 @@ mod tests {
     fn an_existing_key_is_never_replaced() {
         let (_folder, dir) = directory("replace");
         let holder = KeyFile::new(&dir);
-        holder.create(&name("k"), &[1u8; 32]).expect("created");
+        holder
+            .create(&name("k"), &[1u8; 32])
+            .expect("the key should be created");
         assert!(holder.create(&name("k"), &[2u8; 32]).is_err());
-        let kept = holder.read(&name("k")).expect("read").expect("held");
+        let kept = holder
+            .read(&name("k"))
+            .expect("the key should be read")
+            .expect("the key should be held");
         assert_eq!(kept.as_slice(), &[1u8; 32]);
     }
 }
